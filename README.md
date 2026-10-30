@@ -1,181 +1,142 @@
-<div align="center">
+# SafeSupportAI
 
-# SafeSupportAI  
+An AI support platform for women, built with **Python, FastAPI, Next.js, MongoDB
+Atlas Vector Search, Vertex AI, and ElevenLabs**. The legal assistant retrieves
+reviewed source passages and returns cited information. A conversational 3D
+companion provides supportive dialogue and synchronized speech animation.
 
-</div>
+## Architecture
 
-### Try it out
-https://amazonbedrock.vercel.app/
+```text
+Next.js /lawbot -> authenticated server proxy -> FastAPI /legal
+    -> text-embedding-3-small (1536 dimensions)
+    -> Atlas $vectorSearch (jurisdiction + approved source filters)
+    -> Vertex AI source-grounded response -> citations and excerpts
 
-### SafeSupportAI Features 💪
+Next.js /therapybot -> authenticated server proxy -> FastAPI /companion
+    -> Vertex AI structured support response -> ElevenLabs MP3
+    -> browser audio analyser -> animated React Three Fiber avatar
+```
 
-- **Discreet SOS Messaging through Steganography**  
-  Women in abusive relationships are often unable to directly call out for help. Social media profiles and call histories are under constant surveillance by their abuser, making it difficult to seek assistance openly.  
-   *Our Solution:* SafeSupportAI utilizes steganography to encode discreet distress messages within seemingly innocent images, allowing women to communicate in plain sight, without arousing suspicion.
+The primary Next.js pages now use `backend.support_api`. The older SOS/social
+messaging service in `backend.main` and the standalone avatar experiments in
+`ai-avatar/` remain separate applications. The current companion uses a procedural
+3D figure, so it does not depend on the older Windows-specific lip-sync executable
+or an externally hosted avatar service.
 
-- **AI Avatar for Mental Health Support**  
-  Many survivors endure their struggles in silence, with only **10%** seeking mental health support.  
-   *Our Solution:* A compassionate AI chatbot provides confidential support, offering personalized coping strategies and resources, especially important as women experiencing abuse are **80%** more likely to face mental health challenges.
+## Legal retrieval
 
-- **Law Bot with Knowledge of Legal Rights**  
-  In India, only **14% of women** have access to formal legal support. SafeSupportAI’s Law Bot helps change this by providing instant, confidential guidance on abuse cases, custody battles, and property claims.  
-   *Our Solution:* Trained on the Indian constitution and other legal documents, the bot helps women gain the confidence to advocate for their rights, making legal support accessible to all.
+Documents are chunked by tokens with overlap, embedded using the same
+`text-embedding-3-small` model for ingestion and queries, and stored as numeric
+vectors. The Atlas vector index uses cosine similarity and 1536 dimensions.
+Retrieval filters by jurisdiction, active source status, and embedding identity.
+The API returns only hits above its configured relevance threshold; vector scores
+are ranking signals rather than legal-confidence probabilities.
 
----
+Each source records a title, attribution URL, jurisdiction, review date, page,
+source hash, and chunk ID. Vertex AI receives only retrieved excerpts. Returned
+citation IDs must match retrieved chunks and inline citations, or the response
+fails closed. The UI displays the actual excerpt and original source link. Missing
+sources lead to an explicit insufficient-evidence response. Review sources for
+currency, applicability, and jurisdiction before indexing them; citations do not
+independently prove every generated statement.
 
-## Detailed Description 📝
+## Conversational 3D companion
 
-### 1. Discreet SOS Messaging through Steganography
-For many women in abusive relationships who live under constant monitoring, finding a way to ask for help without alerting their abusers is critical. SafeSupportAI introduces a revolutionary SOS messaging system, using **steganography** to encode distress signals within innocent-looking images, like flowers or landscapes.
+Vertex AI generates short, structured supportive replies and a constrained
+expression cue. ElevenLabs synthesizes the reply, and the browser measures actual
+audio amplitude to animate the avatar's mouth. Facial geometry and head movement
+render locally in React Three Fiber. This is amplitude-driven animation rather
+than phoneme alignment. Typing or selecting **Stop speech** cancels playback;
+**Play reply** handles browsers that require an additional playback gesture.
+A voice-provider failure preserves the text answer.
 
-### How it Works 🛠️
+The companion identifies itself as AI emotional support, not a licensed therapist.
+It avoids diagnosis, prescriptions, and promises to contact third parties. The UI
+asks for consent before sending text to providers and provides a clear-history
+control. Conversation history remains in page memory and is sent only as bounded
+context; this service does not persist conversations or generated speech. Provider
+retention depends on account and service settings.
 
-On the user side, SafeSupportAI’s process begins with message generation, where the user enters brief details of their situation. Our LLM expands these inputs into complete, coherent sentences. The user then chooses an image prompt, like a flower or landscape, which the AI generates and encodes with the distress message through steganography. Once complete, the user shares this seemingly ordinary image on social media, where it appears innocuous to others, including any abusers monitoring the profile.
+## Setup
 
-On the authority side, SafeSupportAI's system continuously monitors social media for SOS images tagged with specific hashtags. Once detected, these images are decoded to extract the hidden message using reverse steganography. The decoded text is then broken down into structured segments for efficient analysis, after which it is stored in MongoDB, where cases are organized by severity level to prioritize urgent responses.
+Use Python 3.11+, Node.js 20+, a MongoDB Atlas deployment supporting vector search,
+a Vertex-enabled Google Cloud project, an OpenAI embedding key, an ElevenLabs key
+and voice, and the existing frontend's Clerk authentication configuration.
 
+```sh
+python -m venv .venv
+source .venv/bin/activate
+pip install -r backend/requirements-support.txt
+cp backend/.env.support.example .env
+# Fill .env, including a random SUPPORT_API_TOKEN of at least 32 characters.
+# Configure Application Default Credentials/workload identity for Vertex AI.
+uvicorn backend.support_api:app --host 127.0.0.1 --port 8001
 
-![alt](https://i.ibb.co/XkpVyrb0/Screenshot-2025-11-06-at-10-44-43-pm.png)
+cd frontend
+cp .env.support.example .env.local
+# Add the same SUPPORT_API_TOKEN, SUPPORT_API_URL, and existing Clerk keys.
+npm ci
+npm run dev
+```
 
+Set `VERTEX_MODEL` to an available text model in your configured project/region.
+The Python integration pins the Google Gen AI SDK and uses Vertex AI with
+Application Default Credentials. Provider keys and the support service token stay
+server-side. Next.js authenticates requests through Clerk before proxying them.
+Serve both services over TLS, restrict direct API access, and apply request/body
+limits and per-user quotas at the hosting gateway for an internet deployment.
 
-![alt](https://i.ibb.co/X2GTbYc/napkin-selection-4.png)
+## Source ingestion and Atlas index
 
+Keep reviewed source files under an ignored `private-sources/` directory. Create a
+JSON array manifest in that directory with records such as:
 
-### Technical Details 
+```json
+[{"id":"reviewed-source-01","path":"source.pdf","title":"Reviewed statute",
+  "source_url":"https://official-source.example/document","jurisdiction":"india",
+  "reviewed_at":"2026-10-10"}]
+```
 
-| API Route            | Description                                                 |
-|----------------------|-------------------------------------------------------------|
-| `/text-generation`   | Expands user input via Gemini-1.5-Flash                     |
-| `/img-generation`    | Generates an image from the user’s prompt                   |
-| `/encode`            | Encodes text into the generated image                       |
-| `/decode`            | Decodes text from the image                                 |
-| `/text-decomposition`| Decomposes the decoded text into structured sections        |
-| `/save-extracted-data` | Saves the structured data in MongoDB                      |
+Replace the example metadata with actual reviewed sources. Files must be inside
+the manifest directory. Text PDFs and UTF-8 text files are supported; scanned PDFs
+need reviewed OCR text. The ingestion command reads local files and does not fetch
+attribution URLs. Do not index private support conversations or case records.
 
-**Working**
-**User Side**  
-- Message Generation When the user inputs basic information about their situation, the LLM leverages this data to create syntactically complete, contextually relevant sentences that represent the user’s distress message.
-- Image Creation The user selects a theme or prompt for an image (such as “flower,” “landscape,” or “food”), which the image generation module uses to create an innocuous-looking image with the selected theme.
-- Message Encoding: The generated distress message is embedded into the AI-generated image using steganography, where the textual message is concealed within pixel data in a way that is imperceptible to the naked eye. This process uses encoding algorithms that maintain the image’s visual integrity while securely embedding the message.
-- Sharing: The encoded image, which appears visually harmless, can be shared publicly on social media platforms. This avoids detection from an abuser monitoring the user's activity while providing a hidden channel for SOS messages.
+```sh
+python -m backend.support.ingest private-sources/manifest.json
+```
 
-**Authority Side**  
-- Monitoring with Cron: A cron job runs at regular intervals to monitor social media channels for specific hashtags or identifiers associated with encoded SOS images. This background job allows the system to scan and detect potential distress signals in real time.
-- Image Decoding: Once an image with an encoded SOS message is detected, it undergoes reverse steganography decoding. This involves extracting the pixel-embedded message, isolating the encoded data, and reconstructing it into a readable text format.
-- Text Decomposition: The decoded message is analyzed and broken down into structured data fields (e.g., urgency level, nature of the abuse) using natural language processing techniques. This decomposition facilitates the classification of the message’s severity and content type.
-- Storage in MongoDB: The parsed data is stored in MongoDB in a structured format, utilizing MongoDB’s document-based architecture to facilitate efficient retrieval and querying. Data fields are indexed for real-time access, enabling authorities to prioritize cases based on urgency and ensuring streamlined incident response.
+Create the vector-search index described in
+[`backend/support/vector-index.json`](backend/support/vector-index.json) on
+`safe_support.legal_chunks_v1` (or your configured database). Wait until the Atlas
+index is queryable before serving requests. Ingestion creates deterministic chunk
+IDs, uploads complete embeddings, and removes obsolete chunks for the same source
+after replacement. Use a maintenance window when replacing active sources.
+Existing legacy Gemini vectors in other collections are not compatible with this
+index and are separate from the legal corpus.
 
+## API and project layout
 
+| Route | Input | Output |
+| --- | --- | --- |
+| `GET /health` | None | Service liveness |
+| `POST /legal` | Question, jurisdiction, consent | Reply, validated citations, status |
+| `POST /companion` | Message, bounded history, consent | Reply, expression, optional MP3 |
 
-##  **2. AI Avatar for Mental Health Support** 
+Support endpoints require `Authorization: Bearer <SUPPORT_API_TOKEN>`. The browser
+calls the Next.js proxies, which keep this token private. Outbound operations have
+deadlines and bounded concurrency. Error logs contain exception categories rather
+than user text or credentials. The dedicated requirements file isolates this
+service from older AWS, social-media, and avatar experiments.
 
-For many survivors of abuse, the **psychological toll** is just as devastating as the physical harm. However, only **10%** of women experiencing domestic abuse seek mental health support, often due to fear of judgment, lack of privacy, or limited access to professional services.  
-- Over **80%** of women facing abuse are at a higher risk of mental health issues such as **anxiety, depression**, and **PTSD**.  
-- **SafeSupportAI** aims to bridge this gap, offering an accessible, **empathetic, and private** support system for women in distress.
+- `backend/support/` — provider adapters, legal retrieval, schemas, and ingestion
+- `backend/support_api.py` — authenticated FastAPI service
+- `frontend/src/app/lawbot/` — source-linked legal interface
+- `frontend/src/app/therapybot/` — conversational companion and playback controls
+- `frontend/src/components/SupportAvatar.tsx` — local 3D figure and audio animation
 
-
-
-###  **How It Works:**
-
-**SafeSupportAI’s AI Avatar** provides **24/7 mental health support** through **confidential, non-judgmental conversations**. The avatar listens to users' concerns and offers:
-- **Personalized coping strategies**  
-- **Calming techniques**  
-- **Relevant resources** to manage mental health, tailored specifically to the emotional needs of abuse survivors.
-
-Whether a user experiences **panic attacks**, **emotional exhaustion**, or simply needs a safe space to express their feelings, **SafeSupportAI** is always there, offering a compassionate presence when needed most. The best part? It's completely confidential—no need to worry about being overheard or judged.
-![Therapy bot](https://i.ibb.co/RhhLdm9/napkin-selection-1.png)
-
-
-
-### 🛠️ **Technical Details:**
-
-- **Model and Animation Loading:**  
-  Upon initiating the conversation, the AI fetches **3D model files** (.glb format) and **animations** to bring the avatar to life. The avatar’s **facial morph targets** and animation sequences are initialized using **useGLTF**, allowing for **human-like interactions** with empathy.
-
-- **User Data Retrieval:**  
-  When a user interacts with the AI avatar, the system retrieves relevant data from previous conversations (stored **securely in MongoDB**) to offer a **personalized experience**. This enables the AI to understand the user’s emotional state, preferences, and history, ensuring continuity in support.
-
-- **Natural Language Understanding:**  
-  The AI uses a **Large Language Model (LLM)**, such as **Gemini**, to process the user’s input, understanding the **context**, **emotional tone**, and **urgency**. It then generates responses with **personalized coping strategies**, **calming techniques**, and other **mental health resources**.
-
-- **Audio Generation and Lip-Sync:**  
-  The AI’s responses are converted into **natural-sounding speech** using **ElevenLabs**’ **Text-to-Speech (TTS)** technology. The audio is base64-encoded, and synchronized with the avatar’s **lip movements**, ensuring **realistic lip-syncing**.
-
-- **Facial Expression Mapping:**  
-  **Gemini-1.5-Flash** provides specific cues (e.g., **smiling**, **frowning**) that are mapped to the avatar’s morph targets. This allows the avatar to show appropriate **emotional expressions**, reflecting the user’s emotions such as **fear**, **sadness**, or **relief**.
-
-- **Animation Management:**  
-  The avatar transitions smoothly between different **animations** (e.g., from **Idle** to **Talking**), making the interaction feel natural and **engaging**, reinforcing the emotional tone of the conversation.
-
-
----
-
-## **3. Law Bot for Legal Empowerment**
-
-SafeSupportAI is not just about providing immediate emotional and physical safety—it’s about **empowering women** with the knowledge of their legal rights . Our **law bot**, equipped with an in-depth understanding of the Indian Constitution (and expanding to global legal frameworks ), provides **instant guidance** on abuse cases, custody disputes, and property claims, enabling women to navigate the complex legal landscape with confidence .
-
-In many parts of the world, only 14% of women have access to formal legal assistance , often due to cultural barriers, financial constraints, or lack of awareness. SafeSupportAI aims to bridge this critical gap by offering **free, accessible legal guidance** at their fingertips 
-
-### **How It Works: 🤖**
-
-SafeSupportAI’s law bot is designed to provide **clear, understandable** information on a wide range of legal issues, tailored to the user’s unique situation . Women in need can simply ask the bot questions related to **abuse**, **divorce**, **child custody**, **property rights**, or other legal concerns, and receive instant, easy-to-understand responses based on national and international laws 
-
-![Law Bot Image](https://i.ibb.co/cXR59by/napkin-selection-2.png)
-
-
-### **Technical Details 🛠️**
-
-**Preprocessing Phase (Document Embedding Preparation) :**
-1. Collect legal documents, such as the Indian Constitution and related statutes 
-2. Convert these documents into chunks if they are lengthy, ensuring each chunk captures meaningful information.
-3. Pass each chunk through a vector embedding model (e.g., Sentence Transformers or Gemini/Vertex AI) to generate **dense vector representations**.
-4. Store each vector embedding along with its associated text chunk in **MongoDB**, utilizing the vector storage capabilities (e.g., **MongoDB Atlas Vector Search**) for efficient retrieval.
-
-**User Interaction Phase (Real-Time) :**
-1. Receive the user’s question or legal query input 
-2. Convert the user query into a **vector embedding** using the same embedding model to ensure compatibility with the stored embeddings.
-
-**Vector Search and Retrieval :**
-1. Conduct a vector similarity search in **MongoDB**, using the user query embedding to retrieve the most relevant document chunks.
-2. Retrieve the top N most similar document chunks based on cosine similarity or another distance metric, ranked by relevance.
-
-**Response Generation :**
-1. Aggregate the retrieved document chunks and pass them to an **LLM** (Gemini-1.5-Flash) via the /text-generation API.
-2. The LLM synthesizes a coherent and **legally sound** response based on the retrieved information.
-
-**Bot Response :**
-1. Present the generated response to the user in a **conversational format**.
-2. Optionally, provide additional options for the user to ask follow-up questions or receive more detailed legal explanations.
-
-
----
-
-### **How We Built It 🔧**
-
-#### **Backend :**
-- **Python 3.12 + FastAPI API development** 
-- **Gemini-1.5-Flash**: For text generation
-- **text-embedding-3-small by OpenAI**: For text embeddings generation 
-- **Amazon S3**: For Storage
-- **Pymongo**: MongoDB connection 
-- **Groq**: Fast AI Inference engine  that uses Gemma model
-- **Pydantic**: Data modeling and validation 
-- **Pypdf**: For formatting pdf documents
-- **Black**: Linter and code formatter together with pr
-- **Pillow**: For image manipulation during pre-commit hooks
-- **MongoDB Atlas search**: For searching across vector embedding
-
-
-#### **Frontend :**
-- **Next.js** as the frontend framework 
-- **Tailwind CSS** for styling 
-- **Elevenlabs** for natual sounding text to speech generation
-- **GLTF** (graphics library transmission format) for rendering 3D images on web
-- **Gemini**: For LLM inference
-- **Clerk**: For authentication
-- **Typescript**: Create functional components
-
-#### **Deployment**
-- **Render** for backend deployment 
-- **Vercel** for frontend deployment 
-
+References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings),
+[MongoDB Vector Search](https://www.mongodb.com/docs/atlas/atlas-vector-search/),
+[Google Gen AI SDK](https://googleapis.github.io/python-genai/), and
+[ElevenLabs speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert).
