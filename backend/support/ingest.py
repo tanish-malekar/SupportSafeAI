@@ -131,10 +131,13 @@ async def ingest(args):
             print(f"graph: {len(nodes)} nodes", flush=True)
             chunks = database[settings.collection]
             documents = build_chunks(parsed, settings)
-            await embed_chunks(chunks, documents, providers)
+            # Created before embedding, so a run cut short by a daily quota still leaves a usable index.
+            if chunks.name not in database.list_collection_names():
+                database.create_collection(chunks.name)
             chunks.create_index("section_id")
-            chunks.delete_many({"_id": {"$nin": [row["_id"] for row in documents]}})
             ensure_vector_index(chunks)
+            await embed_chunks(chunks, documents, providers)
+            chunks.delete_many({"_id": {"$nin": [row["_id"] for row in documents]}})
             print("ingestion complete")
     finally:
         await providers.close()

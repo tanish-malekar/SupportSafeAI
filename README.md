@@ -85,6 +85,8 @@ npm ci && npm run dev
 ```
 
 Ingestion can be re-run: finished chunks are skipped, so it resumes after a free-tier limit.
+For the deployed database, add `MONGODB_URI` and `GEMINI_API_KEY` as GitHub repository secrets and
+run the **ingest** workflow from the Actions tab.
 
 ## Deploy on free tiers
 
