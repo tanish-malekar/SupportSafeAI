@@ -58,6 +58,7 @@ export default function Companion() {
       <SafetyNote />
       <Avatar level={level} expression={expression} speaking={speaking} />
       {voice === 'browser' && <p className="text-sm" role="status">Using your browser&apos;s voice.</p>}
+      {voice === 'elevenlabs' && <p className="text-sm">Voice by <a className="underline" href="https://elevenlabs.io" target="_blank" rel="noopener noreferrer">ElevenLabs</a></p>}
       <SignInPrompt />
       <label className="flex gap-2">
         <input type="checkbox" checked={consent} disabled={busy}
