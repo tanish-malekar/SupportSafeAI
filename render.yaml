@@ -1,0 +1,28 @@
+# FastAPI support service on Render's free plan. Secrets are entered in the Render dashboard.
+services:
+  - type: web
+    name: supportsafe-api
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r backend/requirements-support.txt
+    startCommand: uvicorn backend.support_api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: GEMINI_BACKEND
+        value: vertex
+      - key: MONGODB_URI
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: VERTEX_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: ELEVENLABS_VOICE_ID
+        sync: false
+      - key: SUPPORT_API_TOKEN
+        generateValue: true

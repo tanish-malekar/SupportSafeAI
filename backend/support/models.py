@@ -14,7 +14,7 @@ class LegalQuestion(Model):
 
 class LegalAnswer(Model):
     answer: str = Field(min_length=1, max_length=6000)
-    citation_ids: list[str] = Field(max_length=6)
+    citation_ids: list[str] = Field(max_length=11)
 
 
 class Turn(Model):
