@@ -1,142 +1,130 @@
-# SafeSupportAI
+# SupportSafe
 
-An AI support platform for women, built with **Python, FastAPI, Next.js, MongoDB
-Atlas Vector Search, Vertex AI, and ElevenLabs**. The legal assistant retrieves
-reviewed source passages and returns cited information. A conversational 3D
-companion provides supportive dialogue and synchronized speech animation.
+An AI support platform for women in India, built with **Next.js, FastAPI, MongoDB Atlas,
+Gemini on Vertex AI, ElevenLabs and Three.js**.
+
+- **Law Bot** answers questions from the text of central Acts, using graph-based retrieval over
+  Atlas Vector Search and a knowledge graph of statute sections, with checked citations.
+- **Companion** is a rigged 3D character that holds a supportive conversation, speaks its replies
+  and lip-syncs to the audio.
+
+This is information and emotional support, not legal advice or therapy. In an emergency in India,
+call 112; the women's helpline is 181.
 
 ## Architecture
 
 ```text
-Next.js /lawbot -> authenticated server proxy -> FastAPI /legal
-    -> text-embedding-3-small (1536 dimensions)
-    -> Atlas $vectorSearch (jurisdiction + approved source filters)
-    -> Vertex AI source-grounded response -> citations and excerpts
+Next.js /lawbot -> Clerk-authenticated, rate-limited proxy -> FastAPI /legal
+    -> gemini-embedding-001 (768 dimensions)
+    -> Atlas $vectorSearch: seed chunks -> their sections
+    -> $graphLookup over the statute graph, two hops -> re-rank linked sections
+    -> Gemini answer -> citation check -> reply, sources, connected sections
 
-Next.js /therapybot -> authenticated server proxy -> FastAPI /companion
-    -> Vertex AI structured support response -> ElevenLabs MP3
-    -> browser audio analyser -> animated React Three Fiber avatar
+Next.js /therapybot -> same proxy -> FastAPI /companion
+    -> Gemini structured reply -> ElevenLabs MP3 (browser speech if unavailable)
+    -> Three.js avatar: mouth shapes follow the audio, idle and talking animations
 ```
 
-The primary Next.js pages now use `backend.support_api`. The older SOS/social
-messaging service in `backend.main` and the standalone avatar experiments in
-`ai-avatar/` remain separate applications. The current companion uses a procedural
-3D figure, so it does not depend on the older Windows-specific lip-sync executable
-or an externally hosted avatar service.
+## Legal corpus and graph
 
-## Legal retrieval
+`backend/corpus/statutes.json` holds the sections parsed from [India Code](https://www.indiacode.nic.in) PDFs:
 
-Documents are chunked by tokens with overlap, embedded using the same
-`text-embedding-3-small` model for ingestion and queries, and stored as numeric
-vectors. The Atlas vector index uses cosine similarity and 1536 dimensions.
-Retrieval filters by jurisdiction, active source status, and embedding identity.
-The API returns only hits above its configured relevance threshold; vector scores
-are ranking signals rather than legal-confidence probabilities.
+| Act | Sections |
+| --- | --- |
+| Bharatiya Nyaya Sanhita, 2023 | 358 |
+| Bharatiya Nagarik Suraksha Sanhita, 2023 | 531 |
+| Protection of Women from Domestic Violence Act, 2005 | 37 |
+| Sexual Harassment of Women at Workplace Act, 2013 | 30 |
+| Dowry Prohibition Act, 1961 | 13 |
+| Indecent Representation of Women (Prohibition) Act, 1986 | 10 |
+| Code on Social Security, 2020 (maternity benefit, ss. 59-72) | 14 |
+| Information Technology Act, 2000 (ss. 66E, 67, 67A, 67B) | 4 |
 
-Each source records a title, attribution URL, jurisdiction, review date, page,
-source hash, and chunk ID. Vertex AI receives only retrieved excerpts. Returned
-citation IDs must match retrieved chunks and inline citations, or the response
-fails closed. The UI displays the actual excerpt and original source link. Missing
-sources lead to an explicit insufficient-evidence response. Review sources for
-currency, applicability, and jurisdiction before indexing them; citations do not
-independently prove every generated statement.
+The Maternity Benefit Act, 1961 was replaced by Chapter VI of the Code on Social Security on
+21 November 2025, so the current provisions are indexed and the old sections appear only as
+"replaced by" links. The same applies to the Indian Penal Code and the Code of Criminal Procedure.
 
-## Conversational 3D companion
+The `statutes` collection stores Act -> Chapter -> Section nodes with `parent_id`, `refs` (sections
+cited, found by pattern matching and checked by the model), `replaces` (for example BNS s. 85 and
+IPC s. 498A) and `topics`. Each text chunk carries a `section_id`. The old-to-new mapping in
+`backend/support/graph.py` covers the provisions most relevant here, not all of the repealed codes.
 
-Vertex AI generates short, structured supportive replies and a constrained
-expression cue. ElevenLabs synthesizes the reply, and the browser measures actual
-audio amplitude to animate the avatar's mouth. Facial geometry and head movement
-render locally in React Three Fiber. This is amplitude-driven animation rather
-than phoneme alignment. Typing or selecting **Stop speech** cancels playback;
-**Play reply** handles browsers that require an additional playback gesture.
-A voice-provider failure preserves the text answer.
+A reply is shown only if every citation in it matches a retrieved chunk. Uncited model text is
+replaced by an "insufficient sources" message. Citations do not prove that every sentence is right,
+and the texts are as published on the retrieval date: check amendments and state rules.
 
-The companion identifies itself as AI emotional support, not a licensed therapist.
-It avoids diagnosis, prescriptions, and promises to contact third parties. The UI
-asks for consent before sending text to providers and provides a clear-history
-control. Conversation history remains in page memory and is sent only as bounded
-context; this service does not persist conversations or generated speech. Provider
-retention depends on account and service settings.
+Rebuild the corpus from India Code with `python -m backend.support.corpus`.
 
-## Setup
+## Companion
 
-Use Python 3.11+, Node.js 20+, a MongoDB Atlas deployment supporting vector search,
-a Vertex-enabled Google Cloud project, an OpenAI embedding key, an ElevenLabs key
-and voice, and the existing frontend's Clerk authentication configuration.
+The avatar and animations come from the prototype in `ai-avatar/`. The ElevenLabs audio is measured
+in the browser to drive the jaw and mouth shapes (amplitude-driven, not phoneme alignment). When
+ElevenLabs fails or its free quota is used up, the browser's own speech synthesis reads the reply.
+Conversation history stays in page memory and is sent only as bounded context; the service stores
+neither conversations nor audio. Providers have their own retention policies, and Google may use
+free-tier content to improve its products, so users are asked for consent and to leave out
+identifying details.
+
+## Run locally
+
+Python 3.11+, Node.js 20+, MongoDB Atlas (or the `mongodb/mongodb-atlas-local` image), a Google AI
+Studio key and Clerk keys.
 
 ```sh
-python -m venv .venv
-source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate
 pip install -r backend/requirements-support.txt
-cp backend/.env.support.example .env
-# Fill .env, including a random SUPPORT_API_TOKEN of at least 32 characters.
-# Configure Application Default Credentials/workload identity for Vertex AI.
-uvicorn backend.support_api:app --host 127.0.0.1 --port 8001
-
-cd frontend
-cp .env.support.example .env.local
-# Add the same SUPPORT_API_TOKEN, SUPPORT_API_URL, and existing Clerk keys.
-npm ci
-npm run dev
+cp backend/.env.support.example .env          # fill it in
+python -m backend.support.ingest              # loads the graph, embeds chunks, creates the index
+uvicorn backend.support_api:app --port 8001
 ```
-
-Set `VERTEX_MODEL` to an available text model in your configured project/region.
-The Python integration pins the Google Gen AI SDK and uses Vertex AI with
-Application Default Credentials. Provider keys and the support service token stay
-server-side. Next.js authenticates requests through Clerk before proxying them.
-Serve both services over TLS, restrict direct API access, and apply request/body
-limits and per-user quotas at the hosting gateway for an internet deployment.
-
-## Source ingestion and Atlas index
-
-Keep reviewed source files under an ignored `private-sources/` directory. Create a
-JSON array manifest in that directory with records such as:
-
-```json
-[{"id":"reviewed-source-01","path":"source.pdf","title":"Reviewed statute",
-  "source_url":"https://official-source.example/document","jurisdiction":"india",
-  "reviewed_at":"2026-10-10"}]
-```
-
-Replace the example metadata with actual reviewed sources. Files must be inside
-the manifest directory. Text PDFs and UTF-8 text files are supported; scanned PDFs
-need reviewed OCR text. The ingestion command reads local files and does not fetch
-attribution URLs. Do not index private support conversations or case records.
 
 ```sh
-python -m backend.support.ingest private-sources/manifest.json
+cd frontend
+cp .env.support.example .env.local            # same SUPPORT_API_TOKEN, plus Clerk keys
+npm ci && npm run dev
 ```
 
-Create the vector-search index described in
-[`backend/support/vector-index.json`](backend/support/vector-index.json) on
-`safe_support.legal_chunks_v1` (or your configured database). Wait until the Atlas
-index is queryable before serving requests. Ingestion creates deterministic chunk
-IDs, uploads complete embeddings, and removes obsolete chunks for the same source
-after replacement. Use a maintenance window when replacing active sources.
-Existing legacy Gemini vectors in other collections are not compatible with this
-index and are separate from the legal corpus.
+Ingestion can be re-run: finished chunks are skipped, so it resumes after a free-tier limit.
+For the deployed database, add `MONGODB_URI` and `GEMINI_API_KEY` as GitHub repository secrets and
+run the **ingest** workflow from the Actions tab.
 
-## API and project layout
+## Deploy on free tiers
+
+| Part | Host | Settings |
+| --- | --- | --- |
+| Database | MongoDB Atlas M0 | allow network access from Render |
+| API | Render Free, from `render.yaml` | secrets listed in `backend/.env.support.example` |
+| Web | Vercel Hobby, root directory `frontend` | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `SUPPORT_API_URL`, `SUPPORT_API_TOKEN` |
+| Sign-in | Clerk free plan | |
+
+Free-tier behaviour to expect:
+
+- Render sleeps after inactivity. The web app pings it when a page opens, but the first request
+  can still take up to a minute.
+- Vertex AI express mode is free for 90 days. After that, requests fall back to the Gemini API key
+  (or set `GEMINI_BACKEND=developer`).
+- Gemini and ElevenLabs have daily or monthly quotas. Per-user limits (8 a minute, 100 a day,
+  counted per server instance) slow down bursts.
+
+## API
 
 | Route | Input | Output |
 | --- | --- | --- |
-| `GET /health` | None | Service liveness |
-| `POST /legal` | Question, jurisdiction, consent | Reply, validated citations, status |
-| `POST /companion` | Message, bounded history, consent | Reply, expression, optional MP3 |
+| `GET /health` | | liveness |
+| `POST /legal` | question, jurisdiction, consent | reply, citations, related sections, status |
+| `POST /companion` | message, history, consent | reply, expression, optional MP3 |
 
-Support endpoints require `Authorization: Bearer <SUPPORT_API_TOKEN>`. The browser
-calls the Next.js proxies, which keep this token private. Outbound operations have
-deadlines and bounded concurrency. Error logs contain exception categories rather
-than user text or credentials. The dedicated requirements file isolates this
-service from older AWS, social-media, and avatar experiments.
+The POST routes need `Authorization: Bearer <SUPPORT_API_TOKEN>`; only the Next.js server holds it.
 
-- `backend/support/` — provider adapters, legal retrieval, schemas, and ingestion
-- `backend/support_api.py` — authenticated FastAPI service
-- `frontend/src/app/lawbot/` — source-linked legal interface
-- `frontend/src/app/therapybot/` — conversational companion and playback controls
-- `frontend/src/components/SupportAvatar.tsx` — local 3D figure and audio animation
+## Tests
 
-References: [OpenAI embeddings](https://developers.openai.com/api/docs/guides/embeddings),
-[MongoDB Vector Search](https://www.mongodb.com/docs/atlas/atlas-vector-search/),
-[Google Gen AI SDK](https://googleapis.github.io/python-genai/), and
-[ElevenLabs speech](https://elevenlabs.io/docs/api-reference/text-to-speech/convert).
+```sh
+pytest backend/tests
+# The $graphLookup tests need a MongoDB server:
+TEST_MONGODB_URI="mongodb://127.0.0.1:27017/?directConnection=true" pytest backend/tests
+```
+
+## Older services
+
+`backend/main.py` (SOS and social posting) depends on paid services. It is not deployed, and its
+pages are switched off in the web app.

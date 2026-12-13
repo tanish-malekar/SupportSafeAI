@@ -1,9 +1,11 @@
 import Header from '@/components/Header';
+import Warmup from '@/components/Warmup';
 
-export default async function Home() {
+export default function Home() {
   return (
-    <main className="h-full">
+    <>
+      <Warmup />
       <Header />
-    </main>
+    </>
   );
 }

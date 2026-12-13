@@ -1,41 +1,29 @@
 import Image from 'next/image';
-import React from 'react';
+import Link from 'next/link';
 import banner from '../assets/banner.png';
 
 function Header() {
   return (
-    <div className="flex flex-col h-full max-w-6xl mx-auto w-full">
-      <div className="flex items-center  mt-12 gap-32">
-        <div className="flex flex-col gap-5">
-          <h1 className="font-extrabold text-[40px] text-gray-800">
-            Empower Your Support Experience with{' '}
-            <span className="text-blue-700">SupportSafe</span>
-          </h1>
-          <p className="text-[20px] text-gray-600 leading-relaxed">
-            At SupportSafe, we&apos;re dedicated to ensuring every issue gets
-            the attention it deserves. Easily create support tickets, monitor
-            real-time updates, and even help resolve community tickets. Your
-            support journey starts here, and we&apos;re with you every step of
-            the way! 🚀
-          </p>
-
-          <div className="flex items-center gap-4">
-            <button className="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-500 text-lg text-white rounded-lg shadow-md transform hover:scale-105 duration-200 ease-in-out font-semibold">
-              Register
-            </button>
-            <button className="px-6 py-3 text-lg text-blue-700 rounded-lg border border-blue-700 shadow-md transform hover:scale-105 hover:bg-blue-700 hover:text-white duration-200 ease-in-out font-semibold">
-              Report Now
-            </button>
-          </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-8 p-4 py-10 md:flex-row md:gap-16">
+      <div className="flex flex-col gap-5">
+        <h1 className="text-3xl font-extrabold md:text-[40px]">
+          Legal information and someone to talk to, from{' '}
+          <span className="text-blue-700 dark:text-blue-400">SupportSafe</span>
+        </h1>
+        <p className="text-lg leading-relaxed opacity-80">
+          Ask questions about Indian law on domestic violence, dowry, harassment and maternity rights, and see the
+          exact sections behind each answer. Or talk things through with an AI companion.
+        </p>
+        <div className="flex flex-wrap gap-4">
+          <Link href="/lawbot" className="rounded-lg bg-blue-700 px-6 py-3 text-lg font-semibold text-white shadow-md">
+            Ask a legal question
+          </Link>
+          <Link href="/therapybot" className="rounded-lg border border-blue-700 px-6 py-3 text-lg font-semibold text-blue-700 dark:text-blue-400">
+            Talk to the companion
+          </Link>
         </div>
-        <Image
-          src={banner}
-          width={500}
-          height={500}
-          alt="banner"
-          className="scale-x-[-1]"
-        />
       </div>
+      <Image src={banner} width={500} height={500} alt="" priority className="h-auto w-64 -scale-x-100 md:w-[420px]" />
     </div>
   );
 }

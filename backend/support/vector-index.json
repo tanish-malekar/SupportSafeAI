@@ -1,12 +1,12 @@
 {
-  "name": "legal_embedding_v1",
+  "name": "legal_embedding_v2",
   "type": "vectorSearch",
   "definition": {
     "fields": [
       {
         "type": "vector",
         "path": "embedding",
-        "numDimensions": 1536,
+        "numDimensions": 768,
         "similarity": "cosine"
       },
       {

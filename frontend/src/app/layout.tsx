@@ -35,7 +35,7 @@ export default function RootLayout({
             enableSystem
             disableTransitionOnChange
           >
-            <div className="h-screen flex flex-col">
+            <div className="min-h-screen flex flex-col">
               <Navbar />
               <main className="flex flex-1 flex-col">{children}</main>
             </div>
